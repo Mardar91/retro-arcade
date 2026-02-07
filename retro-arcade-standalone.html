@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Retro Arcade</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0A0A0F;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      overflow: hidden;
+    }
+    #game-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    #hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 380px;
+      max-width: 100vw;
+      padding: 0 8px;
+    }
+    #score-label { color: rgba(255,255,255,0.5); font-size: 14px; }
+    #score-value {
+      font-weight: bold;
+      font-size: 14px;
+      background: linear-gradient(to right, #06B6D4, #EC4899);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    #lives { display: flex; gap: 4px; }
+    .life {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #8B5CF6;
+      box-shadow: 0 0 6px #8B5CF6;
+    }
+    #canvas-wrap {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid rgba(139, 92, 246, 0.3);
+      touch-action: none;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+    #start-screen { background: rgba(0,0,0,0.8); }
+    #gameover-screen { background: rgba(0,0,0,0.85); display: none; }
+    .title {
+      font-size: 24px;
+      font-weight: bold;
+      background: linear-gradient(to right, #A78BFA, #06B6D4);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .title-go {
+      font-size: 24px;
+      font-weight: bold;
+      background: linear-gradient(to right, #EC4899, #A78BFA);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hint { color: rgba(255,255,255,0.5); font-size: 12px; }
+    .go-score { color: rgba(255,255,255,0.6); font-size: 14px; }
+    .btn {
+      padding: 8px 24px;
+      border-radius: 50px;
+      background: linear-gradient(to right, #7C3AED, #8B5CF6);
+      color: white;
+      font-weight: 600;
+      font-size: 14px;
+      border: none;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn:hover { background: linear-gradient(to right, #8B5CF6, #A78BFA); }
+    #controls-hint { color: rgba(255,255,255,0.3); font-size: 12px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <div id="hud">
+      <div><span id="score-label">Score: </span><span id="score-value">0</span></div>
+      <div id="lives"></div>
+    </div>
+    <div id="canvas-wrap">
+      <canvas id="game"></canvas>
+      <div class="overlay" id="start-screen">
+        <div class="title">RETRO ARCADE</div>
+        <div class="hint">Arrow keys / WASD / Swipe</div>
+        <button class="btn" id="start-btn">START</button>
+      </div>
+      <div class="overlay" id="gameover-screen">
+        <div class="title-go">GAME OVER</div>
+        <div class="go-score" id="final-score">Score: 0</div>
+        <button class="btn" id="retry-btn">RETRY</button>
+      </div>
+    </div>
+    <div id="controls-hint"></div>
+  </div>
+
+  <script>
+    var CELL = 20, COLS = 19, ROWS = 21;
+    var WIDTH = COLS * CELL, HEIGHT = ROWS * CELL;
+    var MAZE = [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,1],
+      [1,3,1,1,2,1,1,1,2,1,2,1,1,1,2,1,1,3,1],
+      [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+      [1,2,1,1,2,1,2,1,1,1,1,1,2,1,2,1,1,2,1],
+      [1,2,2,2,2,1,2,2,2,1,2,2,2,1,2,2,2,2,1],
+      [1,1,1,1,2,1,1,1,0,1,0,1,1,1,2,1,1,1,1],
+      [0,0,0,1,2,1,0,0,0,0,0,0,0,1,2,1,0,0,0],
+      [1,1,1,1,2,1,0,1,1,0,1,1,0,1,2,1,1,1,1],
+      [0,0,0,0,2,0,0,1,0,0,0,1,0,0,2,0,0,0,0],
+      [1,1,1,1,2,1,0,1,1,1,1,1,0,1,2,1,1,1,1],
+      [0,0,0,1,2,1,0,0,0,0,0,0,0,1,2,1,0,0,0],
+      [1,1,1,1,2,1,0,1,1,1,1,1,0,1,2,1,1,1,1],
+      [1,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,1],
+      [1,2,1,1,2,1,1,1,2,1,2,1,1,1,2,1,1,2,1],
+      [1,3,2,1,2,2,2,2,2,0,2,2,2,2,2,1,2,3,1],
+      [1,1,2,1,2,1,2,1,1,1,1,1,2,1,2,1,2,1,1],
+      [1,2,2,2,2,1,2,2,2,1,2,2,2,1,2,2,2,2,1],
+      [1,2,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,2,1],
+      [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+    ];
+    var PURPLE = '#8B5CF6', CYAN = '#06B6D4', PINK = '#EC4899';
+    var WALL_COLOR = '#6D28D9', WALL_BORDER = '#A78BFA';
+    var BG_COLOR = '#0A0A0F';
+    var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
+    var GHOST_COLORS = [CYAN, PINK, '#F59E0B', '#10B981'];
+    var GHOST_POSITIONS = [{x:8,y:9},{x:9,y:9},{x:10,y:9},{x:9,y:7}];
+
+    var canvas = document.getElementById('game');
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    var ctx = canvas.getContext('2d');
+    var wrap = document.getElementById('canvas-wrap');
+    wrap.style.width = WIDTH + 'px';
+    wrap.style.height = HEIGHT + 'px';
+
+    var g = null;
+    var touchStart = null;
+
+    document.getElementById('controls-hint').textContent =
+      ('ontouchstart' in window) ? 'Swipe to move' : 'Arrow keys or WASD to move';
+
+    function countDots(maze) {
+      var c = 0;
+      for (var r = 0; r < ROWS; r++)
+        for (var col = 0; col < COLS; col++)
+          if (maze[r][col] === 2 || maze[r][col] === 3) c++;
+      return c;
+    }
+
+    function initGame() {
+      var maze = MAZE.map(function(row) { return row.slice(); });
+      var dc = countDots(maze);
+      var ghosts = GHOST_COLORS.map(function(color, i) {
+        return {
+          x: GHOST_POSITIONS[i].x, y: GHOST_POSITIONS[i].y,
+          dir: 3, color: color, scared: false,
+          homeTimer: i * 80, personality: i
+        };
+      });
+      g = {
+        pacX: 9, pacY: 15, pacDir: 0, nextDir: 0,
+        mouthOpen: 0.2, mouthDir: 1,
+        ghosts: ghosts, maze: maze,
+        score: 0, lives: 3, gameOver: false,
+        scaredTimer: 0, dotCount: dc,
+        moveTimer: 0, ghostMoveTimer: 0, animId: 0, lastTime: 0
+      };
+      updateHUD();
+    }
+
+    function updateHUD() {
+      document.getElementById('score-value').textContent = g.score;
+      var livesEl = document.getElementById('lives');
+      livesEl.innerHTML = '';
+      for (var i = 0; i < g.lives; i++) {
+        var d = document.createElement('div');
+        d.className = 'life';
+        livesEl.appendChild(d);
+      }
+    }
+
+    function bfs(fromX, fromY, toX, toY, maze) {
+      var visited = [];
+      for (var r = 0; r < ROWS; r++) {
+        visited[r] = [];
+        for (var c = 0; c < COLS; c++) visited[r][c] = false;
+      }
+      var queue = [];
+      visited[fromY][fromX] = true;
+      for (var d = 0; d < 4; d++) {
+        var nx = fromX + DX[d], ny = fromY + DY[d];
+        if (nx < 0) nx = COLS - 1;
+        if (nx >= COLS) nx = 0;
+        if (ny >= 0 && ny < ROWS && maze[ny][nx] !== 1 && !visited[ny][nx]) {
+          if (nx === toX && ny === toY) return d;
+          visited[ny][nx] = true;
+          queue.push({ x: nx, y: ny, firstDir: d });
+        }
+      }
+      var head = 0;
+      while (head < queue.length) {
+        var cur = queue[head++];
+        for (var d = 0; d < 4; d++) {
+          var nx = cur.x + DX[d], ny = cur.y + DY[d];
+          if (nx < 0) nx = COLS - 1;
+          if (nx >= COLS) nx = 0;
+          if (ny >= 0 && ny < ROWS && maze[ny][nx] !== 1 && !visited[ny][nx]) {
+            if (nx === toX && ny === toY) return cur.firstDir;
+            visited[ny][nx] = true;
+            queue.push({ x: nx, y: ny, firstDir: cur.firstDir });
+          }
+        }
+      }
+      return -1;
+    }
+
+    function canMove(x, y, dir, maze) {
+      var nx = x + DX[dir], ny = y + DY[dir];
+      if (nx < 0) nx = COLS - 1;
+      if (nx >= COLS) nx = 0;
+      if (ny < 0 || ny >= ROWS) return false;
+      return maze[ny][nx] !== 1;
+    }
+
+    function draw() {
+      ctx.fillStyle = BG_COLOR;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      for (var r = 0; r < ROWS; r++) {
+        for (var c = 0; c < COLS; c++) {
+          var x = c * CELL, y = r * CELL;
+          if (g.maze[r][c] === 1) {
+            ctx.fillStyle = WALL_COLOR;
+            ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+            ctx.strokeStyle = WALL_BORDER;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3);
+          } else if (g.maze[r][c] === 2) {
+            ctx.fillStyle = CYAN;
+            ctx.beginPath();
+            ctx.arc(x + CELL/2, y + CELL/2, 2, 0, Math.PI*2);
+            ctx.fill();
+          } else if (g.maze[r][c] === 3) {
+            ctx.fillStyle = PINK;
+            ctx.shadowColor = PINK;
+            ctx.shadowBlur = 8;
+            ctx.beginPath();
+            ctx.arc(x + CELL/2, y + CELL/2, 5, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+          }
+        }
+      }
+      var px = g.pacX * CELL + CELL/2, py = g.pacY * CELL + CELL/2;
+      var angles = [0, Math.PI/2, Math.PI, -Math.PI/2];
+      var angle = angles[g.pacDir];
+      ctx.fillStyle = PURPLE;
+      ctx.shadowColor = PURPLE;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(px, py, CELL/2 - 2, angle + g.mouthOpen, angle + Math.PI*2 - g.mouthOpen);
+      ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      g.ghosts.forEach(function(ghost) {
+        if (ghost.homeTimer > 0) return;
+        var gx = ghost.x * CELL + CELL/2, gy = ghost.y * CELL + CELL/2;
+        var col = ghost.scared ? '#6366F1' : ghost.color;
+        ctx.fillStyle = col;
+        if (!ghost.scared) { ctx.shadowColor = col; ctx.shadowBlur = 6; }
+        ctx.beginPath();
+        ctx.arc(gx, gy - 2, CELL/2 - 2, Math.PI, 0);
+        ctx.lineTo(gx + CELL/2 - 2, gy + CELL/2 - 2);
+        for (var i = 0; i < 3; i++) {
+          var waveX = gx + CELL/2 - 2 - ((i+1)*(CELL-4))/3;
+          ctx.lineTo(waveX + (CELL-4)/6, gy + CELL/2 - 6);
+          ctx.lineTo(waveX, gy + CELL/2 - 2);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'white';
+        ctx.beginPath();
+        ctx.arc(gx - 3, gy - 3, 3, 0, Math.PI*2);
+        ctx.arc(gx + 3, gy - 3, 3, 0, Math.PI*2);
+        ctx.fill();
+        if (!ghost.scared) {
+          ctx.fillStyle = '#1a1a2e';
+          ctx.beginPath();
+          ctx.arc(gx - 3, gy - 3, 1.5, 0, Math.PI*2);
+          ctx.arc(gx + 3, gy - 3, 1.5, 0, Math.PI*2);
+          ctx.fill();
+        }
+      });
+    }
+
+    function update() {
+      if (!g || g.gameOver) return;
+      g.mouthOpen += 0.08 * g.mouthDir;
+      if (g.mouthOpen > 0.8) g.mouthDir = -1;
+      if (g.mouthOpen < 0.05) g.mouthDir = 1;
+
+      g.moveTimer++;
+      if (g.moveTimer >= 8) {
+        g.moveTimer = 0;
+        if (canMove(g.pacX, g.pacY, g.nextDir, g.maze)) g.pacDir = g.nextDir;
+        if (canMove(g.pacX, g.pacY, g.pacDir, g.maze)) {
+          g.pacX += DX[g.pacDir];
+          g.pacY += DY[g.pacDir];
+          if (g.pacX < 0) g.pacX = COLS - 1;
+          if (g.pacX >= COLS) g.pacX = 0;
+        }
+        var cell = g.maze[g.pacY] && g.maze[g.pacY][g.pacX];
+        if (cell === 2) {
+          g.maze[g.pacY][g.pacX] = 0;
+          g.score += 10;
+          g.dotCount--;
+        } else if (cell === 3) {
+          g.maze[g.pacY][g.pacX] = 0;
+          g.score += 50;
+          g.dotCount--;
+          g.scaredTimer = 300;
+          g.ghosts.forEach(function(gh) { if (gh.homeTimer <= 0) gh.scared = true; });
+        }
+        if (g.dotCount <= 0) {
+          g.maze = MAZE.map(function(row) { return row.slice(); });
+          g.dotCount = countDots(g.maze);
+          g.score += 500;
+        }
+        updateHUD();
+      }
+
+      if (g.scaredTimer > 0) {
+        g.scaredTimer--;
+        if (g.scaredTimer <= 0) {
+          g.ghosts.forEach(function(gh) { gh.scared = false; });
+        }
+      }
+
+      g.ghostMoveTimer++;
+      if (g.ghostMoveTimer >= 10) {
+        g.ghostMoveTimer = 0;
+        var scatterTargets = [
+          {x: COLS-2, y: 1}, {x: 1, y: 1},
+          {x: COLS-2, y: ROWS-2}, {x: 1, y: ROWS-2}
+        ];
+        g.ghosts.forEach(function(ghost) {
+          if (ghost.homeTimer > 0) { ghost.homeTimer--; return; }
+          var targetX = g.pacX, targetY = g.pacY;
+
+          if (ghost.scared) {
+            var possible = [];
+            for (var d = 0; d < 4; d++) {
+              var nx = ghost.x + DX[d], ny = ghost.y + DY[d];
+              if (nx < 0) nx = COLS - 1;
+              if (nx >= COLS) nx = 0;
+              if (ny >= 0 && ny < ROWS && g.maze[ny][nx] !== 1) possible.push(d);
+            }
+            if (possible.length > 0) {
+              var bestDir = possible[0], bestDist = -1;
+              possible.forEach(function(d) {
+                var nx = ghost.x + DX[d], ny = ghost.y + DY[d];
+                if (nx < 0) nx = COLS - 1;
+                if (nx >= COLS) nx = 0;
+                var dist = Math.abs(nx - g.pacX) + Math.abs(ny - g.pacY);
+                if (dist > bestDist) { bestDist = dist; bestDir = d; }
+              });
+              ghost.dir = Math.random() < 0.4 ? possible[Math.floor(Math.random() * possible.length)] : bestDir;
+              ghost.x += DX[ghost.dir];
+              ghost.y += DY[ghost.dir];
+              if (ghost.x < 0) ghost.x = COLS - 1;
+              if (ghost.x >= COLS) ghost.x = 0;
+            }
+            return;
+          }
+
+          switch (ghost.personality) {
+            case 0: break;
+            case 1:
+              targetX = Math.max(0, Math.min(COLS-1, g.pacX + DX[g.pacDir]*4));
+              targetY = Math.max(0, Math.min(ROWS-1, g.pacY + DY[g.pacDir]*4));
+              break;
+            case 2:
+              var dist = Math.abs(ghost.x - g.pacX) + Math.abs(ghost.y - g.pacY);
+              if (dist < 8) { targetX = scatterTargets[2].x; targetY = scatterTargets[2].y; }
+              break;
+            case 3:
+              var aX = g.pacX + DX[g.pacDir]*2, aY = g.pacY + DY[g.pacDir]*2;
+              targetX = Math.max(0, Math.min(COLS-1, aX + (aX - g.ghosts[0].x)));
+              targetY = Math.max(0, Math.min(ROWS-1, aY + (aY - g.ghosts[0].y)));
+              break;
+          }
+
+          var best = bfs(ghost.x, ghost.y, targetX, targetY, g.maze);
+          if (best >= 0) {
+            ghost.dir = best;
+            ghost.x += DX[ghost.dir];
+            ghost.y += DY[ghost.dir];
+            if (ghost.x < 0) ghost.x = COLS - 1;
+            if (ghost.x >= COLS) ghost.x = 0;
+          } else {
+            var possible = [];
+            for (var d = 0; d < 4; d++) {
+              var nx = ghost.x + DX[d], ny = ghost.y + DY[d];
+              if (nx < 0) nx = COLS - 1;
+              if (nx >= COLS) nx = 0;
+              if (ny >= 0 && ny < ROWS && g.maze[ny][nx] !== 1) possible.push(d);
+            }
+            if (possible.length > 0) {
+              ghost.dir = possible[Math.floor(Math.random() * possible.length)];
+              ghost.x += DX[ghost.dir];
+              ghost.y += DY[ghost.dir];
+              if (ghost.x < 0) ghost.x = COLS - 1;
+              if (ghost.x >= COLS) ghost.x = 0;
+            }
+          }
+        });
+      }
+
+      for (var i = 0; i < g.ghosts.length; i++) {
+        var ghost = g.ghosts[i];
+        if (ghost.homeTimer > 0) continue;
+        if (ghost.x === g.pacX && ghost.y === g.pacY) {
+          if (ghost.scared) {
+            ghost.x = 9; ghost.y = 9;
+            ghost.scared = false;
+            ghost.homeTimer = 60;
+            g.score += 200;
+            updateHUD();
+          } else {
+            g.lives--;
+            if (g.lives <= 0) {
+              g.gameOver = true;
+              document.getElementById('final-score').textContent = 'Score: ' + g.score;
+              document.getElementById('gameover-screen').style.display = 'flex';
+              updateHUD();
+            } else {
+              g.pacX = 9; g.pacY = 15; g.pacDir = 0; g.nextDir = 0;
+              g.ghosts = GHOST_COLORS.map(function(color, i) {
+                return {
+                  x: GHOST_POSITIONS[i].x, y: GHOST_POSITIONS[i].y,
+                  dir: 3, color: color, scared: false,
+                  homeTimer: i * 80, personality: i
+                };
+              });
+              updateHUD();
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    function gameLoop(time) {
+      if (!g) return;
+      if (time - g.lastTime >= 16) {
+        g.lastTime = time;
+        update();
+        draw();
+      }
+      g.animId = requestAnimationFrame(gameLoop);
+    }
+
+    function startGame() {
+      initGame();
+      document.getElementById('start-screen').style.display = 'none';
+      document.getElementById('gameover-screen').style.display = 'none';
+      requestAnimationFrame(function(time) {
+        g.lastTime = time;
+        g.animId = requestAnimationFrame(gameLoop);
+      });
+    }
+
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('retry-btn').addEventListener('click', function() {
+      if (g) cancelAnimationFrame(g.animId);
+      startGame();
+    });
+
+    window.addEventListener('keydown', function(e) {
+      if (!g) return;
+      var map = {ArrowRight:0, ArrowDown:1, ArrowLeft:2, ArrowUp:3, d:0, s:1, a:2, w:3};
+      if (map[e.key] !== undefined) {
+        e.preventDefault();
+        g.nextDir = map[e.key];
+      }
+    });
+
+    wrap.addEventListener('touchstart', function(e) {
+      var t = e.touches[0];
+      touchStart = { x: t.clientX, y: t.clientY };
+    }, { passive: true });
+
+    wrap.addEventListener('touchend', function(e) {
+      if (!touchStart || !g) return;
+      var t = e.changedTouches[0];
+      var dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (Math.abs(dx) > 20) g.nextDir = dx > 0 ? 0 : 2;
+      } else {
+        if (Math.abs(dy) > 20) g.nextDir = dy > 0 ? 1 : 3;
+      }
+      touchStart = null;
+    }, { passive: true });
+  </script>
+</body>
+</html>
